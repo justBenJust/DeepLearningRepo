@@ -58,7 +58,8 @@ def to_tensor(a, device: str) -> torch.Tensor:
 
 def make_optimizer(model: torch.nn.Module, cfg: dict) -> torch.optim.Optimizer:
     """TASK 3. The optimiser, using cfg['train']['lr'] and cfg['train']['weight_decay']."""
-    raise NotImplementedError("TASK 3: choose the optimiser")
+    return torch.optim.Adam(model.parameters(), lr=cfg["train"]["lr"],
+                            weight_decay=cfg["train"]["weight_decay"])
 
 
 def train_epoch(model: torch.nn.Module, optimizer: torch.optim.Optimizer, loss_fn: torch.nn.Module,
@@ -69,7 +70,16 @@ def train_epoch(model: torch.nn.Module, optimizer: torch.optim.Optimizer, loss_f
     run is reproducible, step the optimiser once per minibatch, and return the
     mean training loss over the epoch, weighted by minibatch size.
     """
-    raise NotImplementedError("TASK 4: the minibatch loop")
+    model.train()
+    order = torch.randperm(len(X), generator=generator).to(X.device)
+    total_loss = 0.0
+    for indices in order.split(batch_size):
+        optimizer.zero_grad()
+        loss = loss_fn(model(X[indices]), y[indices])
+        loss.backward()
+        optimizer.step()
+        total_loss += loss.item() * len(indices)
+    return total_loss / len(X)
 
 
 def predict(model: torch.nn.Module, X: torch.Tensor, batch_size: int = 1024) -> np.ndarray:
@@ -78,12 +88,14 @@ def predict(model: torch.nn.Module, X: torch.Tensor, batch_size: int = 1024) -> 
     Evaluation mode, no gradients, and it must give the same answer for a row
     whether that row is predicted alone or inside a batch.
     """
-    raise NotImplementedError("TASK 5: inference")
+    model.eval()
+    with torch.no_grad():
+        return torch.cat([model(batch) for batch in X.split(batch_size)]).cpu().numpy()
 
 
 def validate(model: torch.nn.Module, X_val: torch.Tensor, y_val: np.ndarray, ok: np.ndarray) -> float:
     """TASK 6. RMSE on the validation rows where `ok` is True (the scoreable ones)."""
-    raise NotImplementedError("TASK 6: validation")
+    return rmse(y_val[ok], predict(model, X_val)[ok])
 
 
 # ------------------------------------------------------------------ given
