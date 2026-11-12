@@ -38,7 +38,12 @@ def param_groups(model: nn.Module, weight_decay: float) -> list[dict]:
     `requires_grad == False` (a frozen backbone in lab 5). Every trainable
     parameter in exactly one group.
     """
-    raise NotImplementedError("TASK 3: the two parameter groups")
+    decay, no_decay = [], []
+    for parameter in model.parameters():
+        if parameter.requires_grad:
+            (decay if parameter.ndim > 1 else no_decay).append(parameter)
+    return [{"params": decay, "weight_decay": weight_decay},
+            {"params": no_decay, "weight_decay": 0.0}]
 
 
 def make_adamw(model: nn.Module, cfg: dict) -> torch.optim.Optimizer:
