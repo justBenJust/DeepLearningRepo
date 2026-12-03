@@ -20,9 +20,9 @@ table, marked "no", and the next step builds on the last one that did.
 | 0 | the reference, your own run (about 0.194) | | `configs/reference.yaml` | | | | | | yes |
 | 0b | image_size 512 (CPU), lab 5 numbers | four folds fit on a CPU | `configs/reference.yaml` + `image_size: 512` | 0.190 | 0.199 | 0.238 | 0.190 | 0.207 | yes |
 | 1 | lr 1e-3 (on top of 0b) | smaller steps, the training curves were noisy | `configs/lr1e-3.yaml` | 0.1921 | 0.2070 | 0.2335 | 0.1976 | 0.2093 | no |
-| 2 | | | | | | | | | |
+| 2 | pretrained ResNet-18 (ImageNet), 512 px, fine-tune all (on top of 0b) | ImageNet features instead of learning from 1841 photos; lower lr so the pretrained weights survive | `configs/resnet18.yaml` (Kaggle T4, amp off) | 0.1384 | 0.1277 | 0.1651 | 0.1444 | 0.1468 | yes |
 | 3 | | | | | | | | | |
 | 4 | | | | | | | | | |
 
-**Selected submission:** step __, `submissions/<file>.csv`, public RMSE ____,
-checkpoint `<path or link>`.
+**Selected submission:** step 2, `submissions/resnet18.csv`, public RMSE 0.16939,
+checkpoint `models/resnet18/resnet18_512_fold?_seed42.pt` (Kaggle notebook output).
