@@ -21,8 +21,8 @@ table, marked "no", and the next step builds on the last one that did.
 | 0b | image_size 512 (CPU), lab 5 numbers | four folds fit on a CPU | `configs/reference.yaml` + `image_size: 512` | 0.190 | 0.199 | 0.238 | 0.190 | 0.207 | yes |
 | 1 | lr 1e-3 (on top of 0b) | smaller steps, the training curves were noisy | `configs/lr1e-3.yaml` | 0.1921 | 0.2070 | 0.2335 | 0.1976 | 0.2093 | no |
 | 2 | pretrained ResNet-18 (ImageNet), 512 px, fine-tune all (on top of 0b) | ImageNet features instead of learning from 1841 photos; lower lr so the pretrained weights survive | `configs/resnet18.yaml` (Kaggle T4, amp off) | 0.1384 | 0.1277 | 0.1651 | 0.1444 | 0.1468 | yes |
-| 3 | | | | | | | | | |
-| 4 | | | | | | | | | |
+| 3 | image_size 768 (on top of 2) | usability depends on fine detail (blur, legibility) that 512 px loses | `configs/resnet18_768.yaml` + `--seed 14` (Kaggle T4, amp off) | 0.1374 | 0.1292 | 0.1575 | 0.1279 | 0.1394 | yes |
+| 4 | image_size 1024 (on top of 3) | 768 px helped; the cache is 1024 px, so the full resolution is the next step | `configs/resnet18_1024.yaml` + `--seed 14` (Kaggle T4, amp off) | 0.1242 | 0.1344 | 0.1562 | 0.1290 | 0.1375 | yes |
 
 **Selected submission:** step 2, `submissions/resnet18.csv`, public RMSE 0.16939,
 checkpoint `models/resnet18/resnet18_512_fold?_seed42.pt` (Kaggle notebook output).
