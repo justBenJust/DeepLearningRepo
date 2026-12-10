@@ -1,0 +1,412 @@
+diff --git b/configs/resnet18.yaml b/configs/resnet18.yaml
+new file mode 100644
+index 0000000..ae087eb
+--- /dev/null
++++ b/configs/resnet18.yaml
+@@ -0,0 +1,34 @@
++# Lab 6: the reference's pipeline with an ImageNet ResNet-18 (src/model.py, PretrainedCNN).
++# python -m src.train --fold 0 --config configs/resnet18.yaml --out models/resnet18
++
++seed: 42
++
++data:
++  raw: data/raw                  # train.csv, train/, test/, sample_submission.csv
++  work: data/work/reference      # resized copies, written by prepare.py (the same as the reference's)
++  cache_size: 1024               # long side of the resized copies
++  image_size: 512                # lab 6: 512 px (the reference: 768)
++
++split:
++  column: group_strict           # never split at random: see the README
++  n_folds: 4                     # the 6 strict units of the training set in 4 folds
++
++model:
++  name: resnet18                 # smallcnn (the reference) | resnet18 | resnet34 | resnet50
++  pretrained: true               # false: the same network from random weights
++  freeze: none                   # none | trunk (only layer4 and the head learn) | backbone (only the head)
++  dropout: 0.0
++
++train:
++  epochs: 12
++  batch_size: 16
++  lr: 3.0e-4                     # the head's learning rate (the reference: 2.0e-3)
++  backbone_lr: 1.0               # the backbone learns at lr x backbone_lr
++  weight_decay: 0.01             # the reference: 0.05
++  warmup: 0.1                    # fraction of the steps with a linearly rising learning rate
++  max_shift: 16                  # augmentation: mirror and shift only, never blur or brightness
++  amp: true                      # bfloat16 on a GPU that supports it; false on Kaggle's T4
++  num_workers: 4
++
++wandb:
++  project: snap-or-retake        # where train.py logs; WANDB_MODE in .env turns it offline or off
+diff --git b/configs/resnet18_cpu.yaml b/configs/resnet18_cpu.yaml
+new file mode 100644
+index 0000000..4a88e46
+--- /dev/null
++++ b/configs/resnet18_cpu.yaml
+@@ -0,0 +1,34 @@
++# Lab 6, the CPU route: a smaller step that four CPU cores finish in about an hour.
++# python -m src.train --fold 0 --config configs/resnet18_cpu.yaml --out models/resnet18_cpu
++
++seed: 42
++
++data:
++  raw: data/raw                  # train.csv, train/, test/, sample_submission.csv
++  work: data/work/reference      # resized copies, written by prepare.py (the same as the reference's)
++  cache_size: 1024               # long side of the resized copies
++  image_size: 384                # the CPU route: smaller photographs
++
++split:
++  column: group_strict           # never split at random: see the README
++  n_folds: 4                     # the 6 strict units of the training set in 4 folds
++
++model:
++  name: resnet18                 # smallcnn (the reference) | resnet18 | resnet34 | resnet50
++  pretrained: true               # false: the same network from random weights
++  freeze: trunk                  # the CPU route: only layer4 and the head learn
++  dropout: 0.0
++
++train:
++  epochs: 3                      # the CPU route: about an hour on four cores
++  batch_size: 16
++  lr: 3.0e-4                     # the head's learning rate (the reference: 2.0e-3)
++  backbone_lr: 1.0               # the backbone learns at lr x backbone_lr
++  weight_decay: 0.01             # the reference: 0.05
++  warmup: 0.1                    # fraction of the steps with a linearly rising learning rate
++  max_shift: 16                  # augmentation: mirror and shift only, never blur or brightness
++  amp: true                      # bfloat16 on a GPU that supports it; false on Kaggle's T4
++  num_workers: 4
++
++wandb:
++  project: snap-or-retake        # where train.py logs; WANDB_MODE in .env turns it offline or off
+diff --git b/scripts/check_lab6.py b/scripts/check_lab6.py
+new file mode 100644
+index 0000000..7261545
+--- /dev/null
++++ b/scripts/check_lab6.py
+@@ -0,0 +1,89 @@
++"""Lab 6: the checks of TASK 1 (PretrainedCNN) and TASK 2 (freezing, the backbone's learning rate).
++
++    python scripts/check_lab6.py            # after TASK 1: the TASK 1 lines pass, the TASK 2 lines fail
++    python scripts/check_lab6.py            # after TASK 2: everything passes
++
++Runs on a CPU in under a minute. The first run downloads the ResNet-18
++weights (45 MB) into .cache/torch.
++"""
++from __future__ import annotations
++
++import sys
++
++import torch
++from torchvision import models
++
++from src.config import load_config
++from src.model import PretrainedCNN, build_model
++from src.optim import param_groups
++
++TRUNK, TAIL, HEAD = 2_782_784, 8_393_728, 1_025       # ResNet-18: input block + layer1-3, layer4, Linear(1024, 1)
++failed = []
++
++
++def check(ok: bool, what: str, detail: str = "") -> None:
++    print(f"  {'PASS' if ok else 'FAIL'}  {what}{': ' + detail if detail else ''}")
++    if not ok:
++        failed.append(what)
++
++
++def n_params(module: torch.nn.Module, trainable_only: bool = False) -> int:
++    return sum(p.numel() for p in module.parameters() if p.requires_grad or not trainable_only)
++
++
++print("TASK 1: PretrainedCNN")
++torch.manual_seed(0)
++try:
++    model = PretrainedCNN("resnet18", pretrained=True, prior=0.8).eval()
++    with torch.no_grad():
++        model(torch.rand(1, 1, 64, 64))
++except Exception as e:                                  # a TODO still open, or a typo
++    print(f"  FAIL  the network cannot be built or run yet: {type(e).__name__}: {e}")
++    print("        Fill in the TODOs of TASK 1 (hints under each one), then run this again.")
++    sys.exit(1)
++counts = (n_params(model.trunk), n_params(model.tail), n_params(model.head))
++check(counts == (TRUNK, TAIL, HEAD), "parameters of trunk, tail, head",
++      f"{counts}, expected {(TRUNK, TAIL, HEAD)}")
++ref = models.resnet18(weights="DEFAULT")
++check(torch.equal(model.trunk[0].weight, ref.conv1.weight) and
++      torch.equal(model.tail[1].conv2.weight, ref.layer4[1].conv2.weight),
++      "the ImageNet weights are loaded (conv1 and layer4 equal torchvision's)")
++x = torch.rand(3, 1, 512, 512)                          # three grey photographs, as Photos returns them
++with torch.no_grad():
++    maps = model.trunk(x.expand(-1, 3, -1, -1))
++    out = model(x)
++check(tuple(maps.shape) == (3, 256, 32, 32), "trunk output at 512 px", f"{tuple(maps.shape)}, expected (3, 256, 32, 32)")
++check(tuple(out.shape) == (3,), "one logit per photograph", f"output shape {tuple(out.shape)}")
++p = torch.sigmoid(out)
++check(bool(((p - 0.8).abs() < 0.02).all()), "the untrained network predicts the prior",
++      f"{p.min():.3f} to {p.max():.3f}, expected about 0.8")
++check(not hasattr(model, "in_mean"), "no in_mean: the ImageNet statistics are fixed buffers")
++cfg = load_config()
++cfg["model"] = {"name": "resnet18", "pretrained": True, "freeze": "none", "dropout": 0.0}
++check(isinstance(build_model(cfg, prior=0.8, pretrained=False), PretrainedCNN),
++      "build_model returns a PretrainedCNN for model.name resnet18")
++
++print("TASK 2: freezing and the backbone's learning rate")
++try:
++    for freeze, expect in (("none", TRUNK + TAIL + HEAD), ("trunk", TAIL + HEAD), ("backbone", HEAD)):
++        m = PretrainedCNN("resnet18", pretrained=False, freeze=freeze).train()
++        bn_training = [mod.training for mod in m.modules() if isinstance(mod, torch.nn.BatchNorm2d)]
++        n_frozen_bn = {"none": 0, "trunk": 15, "backbone": 20}[freeze]   # ResNet-18 has 20 BatchNorm layers
++        check(n_params(m, trainable_only=True) == expect, f"freeze={freeze}: trainable parameters",
++              f"{n_params(m, trainable_only=True):,}, expected {expect:,}")
++        check(bn_training.count(False) == n_frozen_bn, f"freeze={freeze}: BatchNorm layers in eval mode after train()",
++              f"{bn_training.count(False)}, expected {n_frozen_bn}")
++    m = PretrainedCNN("resnet18", pretrained=False, freeze="trunk")
++    groups = param_groups(m, 0.01, 1e-3, 0.1)
++    in_groups = sum(p.numel() for g in groups for p in g["params"])
++    lrs = sorted({g["lr"] for g in groups})
++    check(in_groups == TAIL + HEAD, "param_groups leaves the frozen parameters out", f"{in_groups:,}")
++    check(lrs == [1e-4, 1e-3], "learning rates: backbone lr x backbone_lr, head lr", f"{lrs}")
++    head_lr = {g["lr"] for g in groups if any(p is m.head.weight for p in g["params"])}
++    check(head_lr == {1e-3}, "the head learns at lr", f"{head_lr}")
++except (KeyError, TypeError) as e:
++    print(f"  not yet: TASK 2 is not done ({type(e).__name__}: {e})")
++    failed.append("TASK 2")
++
++print("all lab 6 checks passed" if not failed else f"{len(failed)} failed: {', '.join(failed)}")
++sys.exit(1 if failed else 0)
+diff --git b/scripts/oof.py b/scripts/oof.py
+new file mode 100644
+index 0000000..055f789
+--- /dev/null
++++ b/scripts/oof.py
+@@ -0,0 +1,36 @@
++"""The pooled out-of-fold RMSE of one experiment: lab 5, TASK 2, solved.
++
++    python scripts/oof.py models/my_try
++
++Reads the four validation files a fold run writes (*_fold<k>_*_val.csv), keeps
++the eval_ok photographs, and prints the RMSE of each fold and of the four
++pooled together. The pooled number is the one that goes into EXPERIMENTS.md.
++"""
++from __future__ import annotations
++
++import argparse
++import glob
++
++import numpy as np
++import pandas as pd
++
++
++def main() -> None:
++    ap = argparse.ArgumentParser(description="Pooled out-of-fold RMSE of one experiment")
++    ap.add_argument("folder", help="the --out folder of the four fold runs")
++    a = ap.parse_args()
++
++    files = sorted(glob.glob(f"{a.folder}/*_fold[0-9]_*_val.csv"))
++    if len(files) != 4:
++        raise SystemExit(f"{len(files)} validation files in {a.folder}, expected 4: "
++                         f"one experiment (one seed) per folder")
++    d = pd.concat([pd.read_csv(f).assign(file=f) for f in files])
++    d = d[d["eval_ok"] == 1]
++    sq = (d["pred"] - d["usability"]) ** 2
++    for f, e in sq.groupby(d["file"]):
++        print(f"{f}: RMSE {np.sqrt(e.mean()):.4f} on {len(e)} photographs")
++    print(f"out-of-fold RMSE {np.sqrt(sq.mean()):.4f} on {len(d)} photographs")
++
++
++if __name__ == "__main__":
++    main()
+diff --git a/scripts/sanity.py b/scripts/sanity.py
+index 25d6ea6..fd41d1c
+--- a/scripts/sanity.py
++++ b/scripts/sanity.py
+@@ -54,8 +54,9 @@ def one_batch(cfg: dict, n: int) -> tuple[torch.Tensor, torch.Tensor, float]:
+ def fresh(cfg: dict, prior: float, x: torch.Tensor, dev: torch.device) -> torch.nn.Module:
+     """A new network as train.py builds it: output bias at the training mean, input standardised."""
+     model = build_model(cfg, prior=prior)
+-    model.in_mean.fill_(float(x.mean()))
+-    model.in_std.fill_(float(x.std()))
++    if hasattr(model, "in_mean"):                   # a pretrained network brings its own statistics
++        model.in_mean.fill_(float(x.mean()))
++        model.in_std.fill_(float(x.std()))
+     return model.to(dev)
+ 
+ 
+diff --git a/src/model.py b/src/model.py
+index a8cb5d1..d70237c
+--- a/src/model.py
++++ b/src/model.py
+@@ -10,6 +10,11 @@ from pathlib import Path
+ 
+ import torch
+ import torch.nn as nn
++from torchvision import models
++
++# lab 6: the statistics the ImageNet networks were trained with, per RGB channel
++IMAGENET_MEAN = (0.485, 0.456, 0.406)
++IMAGENET_STD = (0.229, 0.224, 0.225)
+ 
+ 
+ def conv_block(c_in: int, c_out: int, stride: int = 1, kernel: int = 3) -> nn.Sequential:
+@@ -64,14 +69,86 @@ class SmallCNN(nn.Module):
+         return self.head(self.drop(f)).squeeze(1)
+ 
+ 
+-def build_model(cfg: dict, prior: float = 0.5) -> SmallCNN:
++def split_backbone(arch: str, pretrained: bool) -> tuple[nn.Module, nn.Module, int]:
++    """A torchvision ImageNet network cut in two: the trunk, the last stage, and that stage's width.
++
++    The trunk is everything up to the last stage (for a ResNet: the input block and
++    layer1 to layer3), the tail is the last stage (layer4). The network's own
++    pooling and 1000-class layer are dropped: our head replaces them.
++    """
++    net = getattr(models, arch)(weights="DEFAULT" if pretrained else None)
++    if arch.startswith("resnet"):
++        trunk = nn.Sequential(net.conv1, net.bn1, net.relu, net.maxpool,
++                              net.layer1, net.layer2, net.layer3)
++        return trunk, net.layer4, net.fc.in_features
++    # ⭐ EXTRA: in both families `features` is a list of stages; the last
++    # stride-32 stages (and EfficientNet's final 1 x 1 convolution) are the tail.
++    if arch.startswith(("efficientnet", "convnext")):
++        return net.features[:6], net.features[6:], net.classifier[-1].in_features
++    raise ValueError(f"unknown backbone {arch!r}")
++
++
++class PretrainedCNN(nn.Module):
++    """An ImageNet network with its classifier replaced by lab 4's head: one logit.
++
++    trunk -> tail -> [mean | max] pooling -> dropout -> Linear(2 * width, 1)
++
++    The grey photograph is repeated into three channels and standardised with
++    the ImageNet statistics, because those are the inputs the trunk learned
++    its filters on. The head starts as SmallCNN's does: tiny weights, bias at
++    logit(prior), so the untrained network predicts the training mean.
++
++    `freeze` (lab 6, TASK 2): "none" trains everything, "trunk" trains only
++    the last stage and the head, "backbone" only the head. Frozen parts get
++    no gradient and stay in eval mode, so their BatchNorm layers keep the
++    ImageNet running statistics instead of drifting with our batches.
++    """
++
++    def __init__(self, arch: str = "resnet18", pretrained: bool = True, freeze: str = "none",
++                 dropout: float = 0.0, prior: float = 0.5):
++        super().__init__()
++        self.trunk, self.tail, width = split_backbone(arch, pretrained)
++        self.drop = nn.Dropout(dropout)
++        self.head = nn.Linear(2 * width, 1)
++        self.register_buffer("rgb_mean", torch.tensor(IMAGENET_MEAN).view(1, 3, 1, 1))
++        self.register_buffer("rgb_std", torch.tensor(IMAGENET_STD).view(1, 3, 1, 1))
++        p = min(max(float(prior), 1e-3), 1 - 1e-3)
++        nn.init.normal_(self.head.weight, std=1e-3)
++        nn.init.constant_(self.head.bias, math.log(p / (1 - p)))
++
++        # TASK 2: freezing
++        self.frozen = {"none": [], "trunk": [self.trunk],
++                       "backbone": [self.trunk, self.tail]}[freeze]
++        for part in self.frozen:
++            part.requires_grad_(False)
++
++    def train(self, mode: bool = True) -> PretrainedCNN:
++        super().train(mode)
++        for part in self.frozen:          # TASK 2: frozen BatchNorm keeps ImageNet's statistics
++            part.eval()
++        return self
++
++    def forward(self, x: torch.Tensor) -> torch.Tensor:
++        x = (x.expand(-1, 3, -1, -1) - self.rgb_mean) / self.rgb_std
++        f = self.tail(self.trunk(x))
++        f = torch.cat([f.mean((2, 3)), f.amax((2, 3))], dim=1)
++        return self.head(self.drop(f)).squeeze(1)
++
++
++def build_model(cfg: dict, prior: float = 0.5, pretrained: bool = True) -> nn.Module:
++    """The network the config names. `pretrained=False` only skips the ImageNet download
++    (load_checkpoint overwrites every weight anyway)."""
+     m = cfg["model"]
+-    return SmallCNN(m["widths"], m["stem_stride"], m["stem_kernel"], m["dropout"], prior)
++    name = m.get("name", "smallcnn")
++    if name == "smallcnn":
++        return SmallCNN(m["widths"], m["stem_stride"], m["stem_kernel"], m["dropout"], prior)
++    return PretrainedCNN(name, pretrained=pretrained and m.get("pretrained", True),
++                         freeze=m.get("freeze", "none"), dropout=m.get("dropout", 0.0), prior=prior)
+ 
+ 
+ def load_checkpoint(path: str | Path) -> tuple[nn.Module, dict]:
+     ck = torch.load(path, map_location="cpu", weights_only=False)
+     cfg = ck["config"]
+-    model = build_model(cfg)
++    model = build_model(cfg, pretrained=False)
+     model.load_state_dict(ck["state_dict"])
+     return model, cfg
+diff --git a/src/optim.py b/src/optim.py
+index 2757fa3..79d0454
+--- a/src/optim.py
++++ b/src/optim.py
+@@ -21,15 +21,26 @@ def lr_at(step: int, total: int, warmup: float) -> float:
+     return 0.5 * (1 + math.cos(math.pi * (step - w) / max(1, total - w)))
+ 
+ 
+-def param_groups(model: torch.nn.Module, weight_decay: float) -> list[dict]:
+-    """Weight decay on the convolution and linear weights only, not on biases and norms (lab 4).
++def param_groups(model: torch.nn.Module, weight_decay: float, lr: float,
++                 backbone_lr: float = 1.0) -> list[dict]:
++    """Weight decay on the convolution and linear weights only, not on biases and norms (lab 4);
++    a smaller learning rate for the pretrained backbone than for the new head (lab 6).
+ 
+     Tensors with more than one dimension are convolution kernels and linear
+     weight matrices; the one-dimensional ones are biases and the BatchNorm
+     scales and shifts. Pulling those towards zero would only fight the
+     normalisation, so they get no decay.
++
++    The head (parameters whose name starts with "head.") learns at `lr`;
++    everything else at `lr * backbone_lr`. The schedule (lr_at) multiplies
++    each group's own rate, so the ratio holds all the way. Frozen parameters
++    (requires_grad False) are left out: the optimiser never sees them.
+     """
+-    decay = [p for p in model.parameters() if p.ndim > 1]
+-    no_decay = [p for p in model.parameters() if p.ndim <= 1]
+-    return [{"params": decay, "weight_decay": weight_decay},
+-            {"params": no_decay, "weight_decay": 0.0}]
++    groups = []
++    for is_head in (False, True):
++        ps = [p for n, p in model.named_parameters()
++              if p.requires_grad and n.startswith("head.") == is_head]
++        rate = lr if is_head else lr * backbone_lr
++        groups += [{"params": [p for p in ps if p.ndim > 1], "weight_decay": weight_decay, "lr": rate},
++                   {"params": [p for p in ps if p.ndim <= 1], "weight_decay": 0.0, "lr": rate}]
++    return [g for g in groups if g["params"]]
+diff --git a/src/train.py b/src/train.py
+index c62aae4..9c713f4
+--- a/src/train.py
++++ b/src/train.py
+@@ -77,7 +77,7 @@ def main() -> None:
+     d, t = cfg["data"], cfg["train"]
+     # The run's name ends up in every file it writes; keep it unique if you
+     # change something that is not in it (or pass another --out).
+-    name = f"smallcnn_{d['image_size']}_fold{a.fold}_seed{cfg['seed']}"
++    name = f"{cfg['model'].get('name', 'smallcnn')}_{d['image_size']}_fold{a.fold}_seed{cfg['seed']}"
+     # Weights & Biases, before the seed is set: whatever the logging does, it
+     # cannot change a random number the training draws. The --out folder is
+     # the group, so the four fold runs of one experiment sit together.
+@@ -122,15 +122,17 @@ def main() -> None:
+     # checkpoint and predict.py applies exactly the same standardisation.
+     dev = device()
+     model = build_model(cfg, prior=float(tr[TARGET].mean()))
+-    mean, std = pixel_stats(Photos([cache_path(cfg, "train", i) for i in tr["image_id"]],
+-                                   size=d["image_size"]))
+-    model.in_mean.fill_(mean)
+-    model.in_std.fill_(std)
++    if hasattr(model, "in_mean"):                   # a pretrained network brings its own statistics
++        mean, std = pixel_stats(Photos([cache_path(cfg, "train", i) for i in tr["image_id"]],
++                                       size=d["image_size"]))
++        model.in_mean.fill_(mean)
++        model.in_std.fill_(std)
+     model.to(dev)
+ 
+     # --- 5. Optimiser and schedule. AdamW with decoupled weight decay; the
+     # scheduler is stepped after every batch, so `total` counts batches.
+-    opt = torch.optim.AdamW(param_groups(model, t["weight_decay"]), lr=t["lr"])
++    opt = torch.optim.AdamW(param_groups(model, t["weight_decay"], t["lr"], t.get("backbone_lr", 1.0)),
++                            lr=t["lr"])
+     total = t["epochs"] * len(train_dl)
+     sched = torch.optim.lr_scheduler.LambdaLR(opt, lambda s: lr_at(s, total, t["warmup"]))
+ 
