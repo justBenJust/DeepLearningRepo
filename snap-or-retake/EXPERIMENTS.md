@@ -25,6 +25,7 @@ table, marked "no", and the next step builds on the last one that did.
 | 4 | image_size 1024 (on top of 3) | 768 px helped; the cache is 1024 px, so the full resolution is the next step | `configs/resnet18_1024.yaml` + `--seed 14` (Kaggle T4, amp off) | 0.1242 | 0.1344 | 0.1562 | 0.1290 | 0.1375 | yes |
 | 5 | ensemble: mean of steps 2, 3 and 4 (on top of 4) | the three image sizes see different detail, averaging cancels part of their errors | `scripts/ensemble.py --runs models/resnet18 models/resnet18_768 models/resnet18_1024` | 0.1230 | 0.1228 | 0.1519 | 0.1258 | 0.1329 | yes |
 | 6 | ConvNeXt-tiny (ImageNet) instead of the ResNet-18 ensemble, 768 px, batch 8 (on top of 5) | a stronger, more modern backbone (ImageNet top-1 82.5 % vs 69.8 %); batch halved to fit the T4 in float32 | `configs/convnext_tiny_768.yaml` + `--seed 14` (Kaggle T4, amp off) | 0.1153 | 0.1170 | 0.1296 | 0.1127 | 0.1192 | yes |
+| 7 | ConvNeXt-tiny, 512 px (lecture 6) (on top of 2) | the best ImageNet model (82.5 % top-1) that fits the T4 in 16 bits; price on the T4: 0.343 s per step, 5.7 GB peak, 23.6 GPU minutes for four folds (ResNet-18: 0.108 s, 1.3 GB, 7.5 min) | `configs/convnext_tiny_512.yaml` (Kaggle T4, float16) | 0.1331 | 0.1327 | 0.1347 | 0.1280 | 0.1319 | yes |
 
 **Selected submission:** step 6, `submissions/convnext_tiny_768.csv`, public RMSE 0.13711,
 checkpoints `models/convnext_tiny_768/convnext_tiny_768_fold?_seed14.pt` (Kaggle notebook output).
