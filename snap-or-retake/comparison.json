@@ -1,0 +1,7 @@
+{
+  "images": 1628,
+  "exact_numeric_match": false,
+  "max_absolute_difference": 2.5000000000052758e-05,
+  "mean_absolute_difference": 2.8424447174449943e-06,
+  "rmse_between_predictions": 5.069010850981739e-06
+}
