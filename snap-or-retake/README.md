@@ -16,8 +16,6 @@ specified in `requirements.txt`.
 docker compose build
 ```
 
-
-
 Place the released training and competition data here:
 
 ```text
@@ -67,6 +65,45 @@ docker compose run --rm -T dev python scripts/check_submission.py submissions/en
 Inference uses the saved checkpoint configurations and does not download
 pretrained weights or require W&B credentials. The output contains
 `image_id,usability` for all 1628 test images.
+
+## Local notebook (optional, reproducability can be done with only commands)
+
+After building the Docker image and placing the data and checkpoints as above,
+start Jupyter from this directory:
+
+```bash
+docker compose run --rm -p 127.0.0.1:8889:8888 lab
+```
+
+Open `http://localhost:8889/lab/tree/reproduce_local.ipynb` and run the cells
+in order. The notebook verifies the checkpoint checksums, prepares the images,
+generates both component predictions, combines them with weights 0.75/0.25,
+and compares the ensemble with [the original submission](ensemble_convnext_original.csv).
+This reference CSV is included alongside the notebook and is not overwritten.
+
+New predictions and `comparison.json` are written to `models/local_reproduction/`.
+No API keys, Kaggle account or GitHub token are required. CPU inference can
+take several hours; do not run the notebook alongside another inference run.
+The notebook can be opened in an existing local Jupyter session using the
+dependencies in this project's Docker environment.
+
+## Training configurations
+
+`configs/convnext_tiny_768.yaml` and `configs/convnext_tiny_512.yaml` contain
+the configurations saved in the selected checkpoints, including seed, AMP
+and data-loading workers. The 768 px model used seed 14, float32 and two
+workers; the 512 px model used seed 42, AMP (float16 on T4) and two workers.
+To retrain the four folds on a GPU, run:
+
+```bash
+docker compose run --rm -T dev bash -c 'for k in 0 1 2 3; do python -m src.train --config configs/convnext_tiny_768.yaml --fold "$k" --out models/retrain_convnext_tiny_768 || exit; done'
+docker compose run --rm -T dev bash -c 'for k in 0 1 2 3; do python -m src.train --config configs/convnext_tiny_512.yaml --fold "$k" --out models/retrain_convnext_tiny_512 || exit; done'
+```
+
+Training starts from ImageNet weights and can require an initial download.
+These commands preserve the selected checkpoints in their original folders.
+The reproduction check below concerns inference from the selected weights;
+it does not assert identical results from retraining on a different system.
 
 ## Reproduction check
 

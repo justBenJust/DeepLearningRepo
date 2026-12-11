@@ -27,8 +27,8 @@ train:
   weight_decay: 0.01             # the reference: 0.05
   warmup: 0.1                    # fraction of the steps with a linearly rising learning rate
   max_shift: 16                  # augmentation: mirror and shift only, never blur or brightness
-  amp: true                      # bfloat16 on a GPU that supports it; false on Kaggle's T4
-  num_workers: 4
+  amp: true
+  num_workers: 2
 
 wandb:
   project: snap-or-retake        # where train.py logs; WANDB_MODE in .env turns it offline or off
