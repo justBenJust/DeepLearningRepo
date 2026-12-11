@@ -34,3 +34,9 @@ Weighted ensemble: 0.75 x step 6 (ConvNeXt-tiny, 768 px) + 0.25 x step 7
 Public RMSE: 0.13987 (Kaggle submission screenshot); private RMSE is not yet known.
 The uploaded ensemble uses weights 0.75/0.25
 The Kaggle description's 0.72/0.25 is a typo
+
+
+**Lab 7, Task 3 — error analysis:** The ResNet-18 baseline's worst document
+family is `sparse` (RMSE 0.1930, bias +0.0611), so it underestimates usability
+on average. 
+A possible explanation is that large blank areas are more relevant in the models features, and the model becomes less accurate on the text regions
